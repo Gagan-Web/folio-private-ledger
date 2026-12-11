@@ -1,0 +1,30 @@
+name: Folio Android APK
+on:
+  push:
+    paths: ['android/**', '.github/workflows/folio-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=android-v1.0
+          if gh release view "$tag" >/dev/null 2>&1; then echo 'Version already released'; exit 0; fi
+          export FOLIO_KEYSTORE="$RUNNER_TEMP/folio.p12"
+          export FOLIO_STORE_PASS="$(openssl rand -hex 24)"
+          echo "::add-mask::$FOLIO_STORE_PASS"
+          keytool -genkeypair -alias folio -keyalg RSA -keysize 3072 -validity 10000 -storetype PKCS12 -keystore "$FOLIO_KEYSTORE" -storepass:env FOLIO_STORE_PASS -dname "CN=Folio Android"
+          bash android/build.sh
+          printf '%s' "$FOLIO_STORE_PASS" > "$RUNNER_TEMP/key-password"
+          tar -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/folio-signing.tar" folio.p12 key-password
+          openssl req -new -x509 -newkey rsa:2048 -nodes -subj '/CN=Backup envelope' -keyout "$RUNNER_TEMP/wrap.key" -out "$RUNNER_TEMP/wrap.crt" 2>/dev/null
+          openssl x509 -in "$RUNNER_TEMP/wrap.crt" -force_pubkey android/backup-public.pem -signkey "$RUNNER_TEMP/wrap.key" -out "$RUNNER_TEMP/recipient.crt"
+          openssl cms -encrypt -binary -aes-256-cbc -in "$RUNNER_TEMP/folio-signing.tar" -outform DER -out "$RUNNER_TEMP/folio-signing.cms" "$RUNNER_TEMP/recipient.crt"
+          gh release create "$tag" android/build/Folio.apk "$RUNNER_TEMP/folio-signing.cms" --target "$GITHUB_SHA" --title 'Folio for Android 1.0' --notes 'Install Folio.apk on Android 7 or newer. Folio opens the live ledger using your browser and existing account.'
