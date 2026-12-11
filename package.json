@@ -1,0 +1,11 @@
+{
+  "name": "folio-private-ledger",
+  "version": "1.1.0",
+  "private": true,
+  "scripts": {
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "@vercel/blob": "latest"
+  }
+}
