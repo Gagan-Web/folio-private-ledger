@@ -1,0 +1,11 @@
+.env*
+.vercel/
+node_modules/
+work/
+outputs/
+Folio.html
+*.zip
+Folio-*.json
+*.pem
+*.key
+*.log
