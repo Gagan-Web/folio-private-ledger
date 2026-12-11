@@ -2,7 +2,7 @@
 
 [Open Folio](https://folio-private-ledger-omega.vercel.app/) · [Explore the source](https://github.com/Gagan-Web/folio-private-ledger)
 
-Folio is a personal finance ledger for Indian investors. Track stock trades, IPO applications, money lent or borrowed, and everyday payments in rupees. Open **Explore demo** to try it with temporary sample records, or create a password-protected vault for your own entries.
+Folio is a personal finance ledger for Indian investors. Track stock trades, IPO applications, money lent or borrowed, and everyday payments in rupees. Open **Explore demo** to try it with temporary sample records, or choose **Create account** to start your own private ledger.
 
 ## What you can track
 
@@ -17,24 +17,24 @@ Folio is a personal finance ledger for Indian investors. Track stock trades, IPO
 | All activity | Search by name, note or type. Review trades, applications, payments and individual loan repayments. Open a row to edit the underlying record. |
 | Vault & backup | Enable cloud sync, find your Folio ID, refresh from another device, download an encrypted backup or lock the vault. |
 
-## Set up your phone and laptop
+## Accounts for you, friends and family
 
-**Start on the device that already has your records.** Open the original site in the same browser profile and unlock your vault. First-time users can choose **Create vault** and set a password of at least 12 characters.
+1. On a phone or laptop, open [Folio](https://folio-private-ledger-omega.vercel.app/) and choose **Create account**. Each person picks their own unique username and a password of at least 12 characters. Usernames accept 3–32 letters, numbers or underscores and ignore case.
+2. A new account starts empty. On another device, choose **Sign in** with the same username and password. Your dashboard loads that account’s cloud ledger.
+3. On shared devices, use the lock button before the next person signs in. Each account has its own encrypted cloud file and a separate browser cache.
+4. **Saved to cloud** confirms a successful edit. An unlocked, visible dashboard refreshes on focus and checks every 30 seconds. For an immediate refresh, use **Vault & backup → Refresh from cloud**. An open edit form pauses refresh. If another device already saved a newer version, copy your pending changes, close the form, refresh and reapply them.
 
-1. Open **Vault & backup → Enable cloud sync**. Enter your personal Folio ID and the password that unlocks this vault. Select **Enable and sync** to upload all existing entries together.
-2. On your phone or replacement laptop, open [Folio](https://folio-private-ledger-omega.vercel.app/). Select **Open cloud vault** and enter the same ID and password. Your dashboard opens with the records from the first device.
-3. Add or edit an entry on either device. **Saved to cloud** confirms that the change was accepted. An unlocked, visible dashboard refreshes on focus and checks again every 30 seconds. Use **Vault & backup → Refresh from cloud** to check immediately. An open entry form pauses background refresh.
-4. If two devices edit an older version at the same time, the later save shows a conflict. Copy your unsaved changes, close the form, refresh from cloud, then reopen the entry and reapply the edit.
+### Bring an existing Folio vault
 
-Keep the ID and password in your password manager. Access is provisioned for the owner of this installation. A synced vault requires internet access for sign-in and saves. Separate local vaults on two devices are not automatically merged.
+On the device holding your records, choose **Existing vault / Folio ID** and unlock the original ledger. A returning cloud user can also select **Open cloud vault** there. Check that the expected entries are visible, then choose **Vault & backup → Use a username for this ledger**. Create an available username and password to copy those entries into your new account. Use the new username on every device going forward. The original vault and its credentials remain available as a separate copy. Joining two existing accounts is unsupported.
 
 ## Where records are saved
 
-Before sync is enabled, the encrypted vault lives in the current browser's local storage. With sync enabled, a private Vercel Blob store holds an encrypted copy of the full ledger and the browser keeps its encrypted local copy. Changing laptops or clearing a browser leaves the cloud copy available. An open session locks after ten minutes of inactivity.
+Legacy local-only vaults live in browser local storage. For username accounts and cloud-enabled legacy vaults, a private Vercel Blob store holds an encrypted copy of the full ledger and the browser keeps its encrypted local copy. Changing laptops or clearing a browser leaves the cloud copy available. An open session locks after ten minutes of inactivity.
 
 The browser encrypts records using AES-256-GCM with a fresh nonce per save. PBKDF2-SHA-256 derives the encryption key from the password and a random vault salt. A separately derived proof authenticates cloud requests. The server stores a verifier and ciphertext. Conditional writes protect against one device overwriting another device's newer save. Password recovery is unavailable.
 
-**Back up and restore.** Download an encrypted JSON file from **Vault & backup**. On the welcome screen choose **Restore from backup**, select the file and enter its original password. Restoring replaces that browser's local copy and opens it in local mode. To return to the current cloud records, use **Open cloud vault**. Keep backups outside this repository.
+**Back up and restore.** Download an encrypted JSON file from **Vault & backup**. On the welcome screen choose **Existing vault / Folio ID → Restore from backup**, select the file and enter its original password. Restoring replaces that browser's local copy and opens it in local mode. To return to a username account, lock and sign in again. Legacy cloud accounts use **Open cloud vault**. Keep backups outside this repository.
 
 ## How the numbers work
 
@@ -69,4 +69,4 @@ The application uses browser JavaScript, HTML and CSS. Vercel serves the **publi
 | test.js | Finance calculations, password validation and vault round-trip tests |
 | server.js / build.js | Local server and standalone HTML generation |
 
-For a separate deployment, connect a **private** Vercel Blob store to the project. The function reads **BLOB_READ_WRITE_TOKEN** server-side. Configure **FOLIO_ALLOWED_IDS** with comma-separated SHA-256 hex digests of provisioned Folio IDs. Generate each ID from 16 cryptographically random bytes encoded as lowercase hex. Give the original ID privately to its owner. Keep credentials, IDs and vault backups outside source control. Use a separate test ID for integration testing.
+For a separate deployment, connect a **private** Vercel Blob store to the project. The function reads **BLOB_READ_WRITE_TOKEN** server-side. For legacy ID-based vaults only, configure **FOLIO_ALLOWED_IDS** with comma-separated SHA-256 hex digests of provisioned Folio IDs. Generate each ID from 16 cryptographically random bytes encoded as lowercase hex. Give the original ID privately to its owner. Keep credentials, IDs and vault backups outside source control. Username registrations use separate account storage and do not require an allowlist entry.

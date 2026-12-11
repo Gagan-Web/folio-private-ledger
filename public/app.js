@@ -1,5 +1,6 @@
 'use strict'
-const $=s=>document.querySelector(s),app=$('#app'),modal=$('#modal'),vault='folio.v1'
+const $=s=>document.querySelector(s),app=$('#app'),modal=$('#modal')
+let vault='folio.v1'
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:0,maximumFractionDigits:2}).format(n)
 const day=(offset=0)=>new Date(Date.now()+19800000+offset*86400000).toISOString().slice(0,10)
@@ -14,7 +15,7 @@ const groups=[[],['Buy','Sell','Investment','Withdrawal'],['IPO'],['Lent','Borro
 const types=groups.flat()
 const btn=(s,a,c='')=>`<button type="button" class="${c}" aria-label="${a==="lock"?(s==="Exit demo"?s:"Lock vault"):a==="show"?"Show or hide password":a==="close"?"Close":esc(s.replace(/<[^>]*>/g,""))}" data-a="${esc(a)}">${s}</button>`
 function toast(msg){$('#toast').textContent=msg;clearTimeout(notice);notice=setTimeout(()=>$('#toast').textContent='',3600)}
-function reset(){stopCloud();clearTimeout(timer);items=[];key=salt=version=null;demo=false;page=0;query=filter='';modal.close();modal.innerHTML='';login()}
+function reset(){stopCloud();vault='folio.v1';clearTimeout(timer);items=[];key=salt=version=null;demo=false;page=0;query=filter='';modal.close();modal.innerHTML='';login()}
 function idle(){if(key){clearTimeout(timer);timer=setTimeout(reset,600000)}}
 for(let e of ['keydown','pointerdown','wheel'])document.addEventListener(e,idle)
 window.addEventListener('storage',e=>{if(!demo&&(!e.key||e.key===vault))reset()})
@@ -57,6 +58,10 @@ async function cloudRequest(session, action, raw) {
   })
   if (!response.ok) {
     const messages = {403:'Check your Folio ID and vault password.',404:'Cloud vault is empty. Enable sync on your original device first.',409:'Another device updated this vault. Close the form, refresh from cloud, then reapply your edit.',413:'Vault exceeds the cloud size limit.'}
+    if(session.id.startsWith('user:')){
+      if(action==='register' && response.status===409)throw Error('Username already in use. Choose another or sign in.')
+      if([403,404].includes(response.status))throw Error('Check your username and password.')
+    }
     throw Error(messages[response.status] || 'Cloud unavailable. Try again when online.')
   }
   const value = await response.json()
@@ -92,8 +97,9 @@ async function refreshCloud(manual) {
 window.addEventListener('focus',()=>refreshCloud(false))
 function cloudPanel() {
   if(demo) return ''
-  if(cloudSession) return '<article><h3>Cloud sync is on</h3><p>Edits save to your personal vault. Other open devices refresh within 30 seconds.</p><small>Your Folio ID</small><code style="overflow-wrap:anywhere">'+esc(cloudSession.id)+'</code>'+btn('Refresh from cloud','cloud-refresh','wide')+'</article>'
-  return '<article><h3>Use Folio on another device</h3><p>Upload this vault once. Then use your Folio ID and current vault password on your phone or a new laptop.</p>'+btn('Enable cloud sync','cloud-enable','primary')+'</article>'
+  const migration=btn('Use a username for this ledger','account-import','wide')
+  if(cloudSession) return '<article><h3>Cloud sync is on</h3><p>Edits save to your personal vault. Other open devices refresh within 30 seconds.</p><small>'+(cloudSession.id.startsWith('user:')?'Username':'Your Folio ID')+'</small><code style="overflow-wrap:anywhere">'+esc(cloudSession.id.replace(/^user:/,''))+'</code>'+btn('Refresh from cloud','cloud-refresh','wide')+(cloudSession.id.startsWith('user:')?'':migration)+'</article>'
+  return '<article><h3>Use Folio on another device</h3><p>Upload this vault once. Then use your Folio ID and current vault password on your phone or a new laptop.</p>'+btn('Enable cloud sync','cloud-enable','primary')+migration+'</article>'
 }
 function cloudForm(enable) {
   const bound=localStorage.getItem(linkedVault)
@@ -150,7 +156,7 @@ async function save(rows){
  items=rows;modal.close();modal.innerHTML='';filter=query='';render();toast(demo?'Demo updated • temporary only':cloudSession?'Saved to cloud':'Saved on this device')
  }catch(e){if(modal.open && modal.querySelector('output'))modal.querySelector('output').textContent=e.message;toast(e.name==='QuotaExceededError'?'Storage full. Back up before continuing.':e.message)}finally{busy=false}
 }
-function login(restore=false){
+function login(restore=false,legacy=false){
  const existing=!!localStorage.getItem(vault),create=!existing&&!restore
  app.innerHTML=`<div class="login"><section>${brand}<div class="hero"><small>PERSONAL FINANCE</small><h1>Your money,<br><em>in one place.</em></h1><p>From your first IPO to the last rupee repaid.</p><div class="art"><div><b>₹</b><span>FOLIO &nbsp; / &nbsp; PRIVATE</span><i></i></div></div></div><footer>Investments &nbsp; / &nbsp; IPOs &nbsp; / &nbsp; Everyday money</footer></section><main><form id="login"><div class="badge">${icon(7)}</div><h2>${restore?'Restore backup':create?'Create your vault':'Welcome back'}</h2><p>${restore?'Use the password from your backup. Restoring replaces this browser’s vault.':create?'Choose a password to protect your records on this browser.':'Sign in to your private finance dashboard.'}</p>
  ${restore?'<label>Encrypted backup<input required type="file" name="file" accept=".json"></label>':''}
@@ -159,7 +165,8 @@ function login(restore=false){
  <output></output><button class="primary wide">${restore?'Restore':create?'Create vault':'Sign in'} ${icon(9)}</button>
  ${restore?btn('Back','login','wide'):btn('Explore demo','demo','wide')}
  ${restore?'':btn('Open cloud vault','cloud-open','wide')}<p class="hint">Already use Folio on another device? Open your cloud vault with your Folio ID and password. Keep both somewhere safe.</p>
- ${restore?'':btn('Restore from backup','restore','link')} </form></main></div>`
+ ${restore?'':btn('Restore from backup','restore','link')} ${btn('Username sign-in','login','link')}</form></main></div>`
+ if(!restore && !legacy){accountForm('signin');return}
  $('#login').onsubmit=async e=>{
  e.preventDefault();if(busy)return
  const f=e.target,d=new FormData(f),pw=d.get('pw'),old=localStorage.getItem(vault)
@@ -177,6 +184,57 @@ function login(restore=false){
  }catch{if(f.isConnected)f.querySelector('output').textContent='Could not open vault. Check password, backup and storage access.'}finally{busy=false}
  }
 }
+function accountForm(mode) {
+  const importing = mode === 'import'
+  const creating = mode !== 'signin'
+  const previousKey = key
+  const previousVersion = version
+  const host = importing ? modal : $('#login')
+  host.innerHTML = (importing ? '<form id="importAccount">' : '') +
+    '<div class="badge">'+icon(7)+'</div><h2>'+ (importing ? 'Move to a username' : creating ? 'Create an account' : 'Sign in to Folio')+'</h2>' +
+    '<p>'+ (importing ? 'Create a username and password for a cloud copy of the open ledger. Use this username on all devices from now on.' : creating ? 'Start a private ledger and use it on any device.' : 'Open your private finance ledger.') +'</p>'+
+    '<label>Username<input required name="username" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="32" pattern="[a-zA-Z0-9_]{3,32}" title="Use 3–32 letters, numbers or underscores"></label>'+
+    '<label>Password<input required name="password" type="password" minlength="12" autocomplete="'+(creating?'new-password':'current-password')+'"></label>'+
+    (creating ? '<label>Confirm password<input required name="repeat" type="password" autocomplete="new-password"></label><small>Use at least 12 characters. Save your password for future devices.</small>' : '')+
+    '<output role="alert"></output><button class="primary wide">'+(creating?'Create account':'Sign in')+'</button>'+
+    (importing ? btn('Cancel','close','wide')+'</form>' :
+      (creating ? btn('Already have an account? Sign in','login','wide') : btn('Create account','account-create','wide'))+
+      btn('Existing vault / Folio ID','legacy-login','link')+btn('Explore demo','demo','link'))
+  if(importing && !modal.open)modal.showModal()
+  const form=importing?$('#importAccount'):host
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    if(busy)return
+    const username=form.elements.username.value.trim().toLowerCase()
+    const password=form.elements.password.value
+    const output=form.querySelector('output')
+    if(creating && password!==form.elements.repeat.value){output.textContent='Passwords do not match.';return}
+    busy=true
+    try {
+      const id='user:'+username
+      const session={id,proof:await cloudProof(id,password)}
+      let raw
+      if(creating){
+        if(importing && (!previousKey || previousKey!==key || previousVersion!==version))throw Error('Reopen your vault and try again.')
+        const newSalt=Array.from(crypto.getRandomValues(new Uint8Array(16)))
+        const newKey=await derive(password,newSalt)
+        raw=await seal(importing?items:[],newKey,newSalt)
+      }
+      const result=await cloudRequest(session,creating?'register':'read',raw)
+      if(!creating)raw=result.raw
+      const [newKey,newSalt,rows]=await unseal(raw,password)
+      calculate(rows)
+      if(!form.isConnected || (importing && (!modal.open || previousKey!==key)))return
+      const storageKey='folio.account.'+username
+      localStorage.setItem(storageKey,raw)
+      vault=storageKey;key=newKey;salt=newSalt;items=rows;version=raw
+      session.revision=result.revision;startCloud(session)
+      page=0;filter=query='';demo=false;idle();modal.close();modal.innerHTML='';render()
+    }catch(error){output.textContent=error.message||'Could not open account.'}
+    finally{busy=false}
+  }
+}
+
 function sample(){
  demo=true
  items=[['Buy','TATA MOTORS',50,680],['Buy','INFY',20,1530],['Investment','Index fund',18000],['Lent','Aarav',12000,12],['Borrowed','Neha',3500,0],['IPO','Orchid Solar',14600],['IPO','Cedar Tech',0],['Expense','Weekend dinner',850],['Watch','RELIANCE',1400],['Income','Freelance work',8500],['Sell','INFY',5,1620]].map(([type,name,n,p],i)=>({type,name,id:crypto.randomUUID(),date:day(i-11),amount:n,qty:n,price:p||0,rate:p||0,period:'Yearly',due:day(i===3?2:7),open:day(-2),close:day(2),status:n?'Applied':'Tracking',payments:[],note:''}))
@@ -256,7 +314,7 @@ function list(){
 }
 function render(){
  const c=calculate(items),opts=page===2?['Open','Tracking','Applied','Allotted','Not allotted','Withdrawn']:groups[page]||types
- app.innerHTML=`<div class="shell"><aside>${brand}<nav>${pages.map((s,i)=>btn(icon(i)+s,'page:'+i,i===page?'selected':'')).join('')}</nav><footer><i>₹</i><span>My finances<small>${demo?'Demo':'Private vault'}</small></span>${btn(icon(7),'lock','lock')}</footer></aside><main>
+ app.innerHTML=`<div class="shell"><aside>${brand}<nav>${pages.map((s,i)=>btn(icon(i)+s,'page:'+i,i===page?'selected':'')).join('')}</nav><footer><i>₹</i><span>${cloudSession?.id.startsWith('user:')?esc(cloudSession.id.slice(5)):'My finances'}<small>${demo?'Demo':'Private vault'}</small></span>${btn(icon(7),'lock','lock')}</footer></aside><main>
  ${demo?'<div class="banner">Sample data · Changes are temporary '+btn('Exit demo','lock','link')+'</div>':''}
  <header><div><small>${page?'PERSONAL FINANCE':'WELCOME BACK'}</small><h2>${pages[page]}</h2></div><div class="actions">${btn(icon(7),'lock','mobile')}${page!==7?btn(icon(8)+'Add entry','add','primary'):''}</div></header>
  ${page===7?cloudPanel()+`<article><h3>Encrypted backups</h3><p>Auto-lock after 10 minutes of inactivity. Download a separate copy and keep your vault password safe.</p>${demo?'Backups are disabled in demo mode.':btn('Download encrypted backup','backup','primary')} ${btn('Lock vault','lock')}</article>`:page?panel(c)+`<article><header><h3>${page===2?'My IPOs':'Entries'}</h3></header><div class="tools"><input id="search" placeholder="Search name or note" value="${esc(query)}">${opts.length>1?'<select aria-label="Filter" id="filter"><option value="">All</option>'+opts.map(t=>'<option '+(filter===t?'selected':'')+'>'+t+'</option>').join('')+'</select>':''}</div><div id="rows">${list()}</div></article>`:list()}
@@ -320,6 +378,9 @@ document.addEventListener('click',async e=>{
  case 'login':login();break
  case 'restore':login(true);break
  case 'show':{let pw=$('[name=pw]');pw.type=pw.type==='text'?'password':'text';break}
+ case 'account-create':accountForm('signup');break
+ case 'account-import':if(key&&!demo)accountForm('import');break
+ case 'legacy-login':login(false,true);break
  case 'cloud-refresh':await refreshCloud(true);break
  case 'cloud-open':cloudForm(false);break
  case 'cloud-enable':if(key&&!demo)cloudForm(true);break
