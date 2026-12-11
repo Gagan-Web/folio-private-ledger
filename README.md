@@ -70,3 +70,6 @@ The application uses browser JavaScript, HTML and CSS. Vercel serves the **publi
 | server.js / build.js | Local server and standalone HTML generation |
 
 For a separate deployment, connect a **private** Vercel Blob store to the project. The function reads **BLOB_READ_WRITE_TOKEN** server-side. For legacy ID-based vaults only, configure **FOLIO_ALLOWED_IDS** with comma-separated SHA-256 hex digests of provisioned Folio IDs. Generate each ID from 16 cryptographically random bytes encoded as lowercase hex. Give the original ID privately to its owner. Keep credentials, IDs and vault backups outside source control. Username registrations use separate account storage and do not require an allowlist entry.
+
+Folio.apk -:
+sha256:877bb58b2324cb416434f3fef8d76257b43f8e5655b7abeb11fbc3f09c3d4a12
