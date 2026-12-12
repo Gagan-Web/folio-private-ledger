@@ -174,7 +174,22 @@ async function writeCloudChanges(session, activeKey, base, edited, initialRaw) {
   }
   throw Error('Cloud is busy. Your form is still open. Tap Save entry again.')
 }
-async function save(rows){
+function showEntrySaved() {
+  const explanation = demo ? 'Demo entry hai. Ye temporary rahegi.' :
+    cloudSession ? 'Cloud mein save ho gayi hai.' : 'Is device par save ho gayi hai.'
+  const popup = document.createElement('dialog')
+  popup.className = 'saved-popup'
+  popup.setAttribute('aria-label', 'Entry save ho gayi')
+  popup.innerHTML = '<div class="saved-check" aria-hidden="true">✓</div><h3>Entry save ho gayi!</h3><p></p><button class="primary wide" autofocus>OK</button>'
+  popup.querySelector('p').textContent = explanation
+  document.body.append(popup)
+  const dismiss = () => popup.close()
+  const timeout = setTimeout(dismiss, 4000)
+  popup.querySelector('button').onclick = dismiss
+  popup.addEventListener('close', () => {clearTimeout(timeout);popup.remove()}, {once:true})
+  popup.showModal()
+}
+async function save(rows, deleted=false){
  if(busy)return
  busy=true
  try{
@@ -191,7 +206,7 @@ async function save(rows){
  }
  localStorage.setItem(vault,raw);version=raw
  }
- items=rows;modal.close();modal.innerHTML='';filter=query='';render();toast(demo?'Demo updated • temporary only':cloudSession?'Saved to cloud':'Saved on this device')
+ items=rows;modal.close();modal.innerHTML='';filter=query='';render();if(deleted)toast('Entry deleted');else showEntrySaved()
  }catch(e){if(modal.open && modal.querySelector('output'))modal.querySelector('output').textContent=e.message;toast(e.name==='QuotaExceededError'?'Storage full. Back up before continuing.':e.message)}finally{busy=false}
 }
 function login(restore=false,legacy=false){
@@ -386,7 +401,7 @@ function edit(old={},kind=old.type||groups[page]?.[0]||'Buy'){
  if(ipo){const toggle=()=>{const hide=el.status.value!=='Allotted';$('#shares').hidden=hide;el.qty.disabled=el.price.disabled=hide};el.status.onchange=toggle;toggle()}
  f.onclick=e=>{
  const a=e.target.closest('button')?.dataset.a||''
- if(a==='delete'&&confirm('Delete this entry and its repayment history?'))save(items.filter(x=>x.id!==old.id))
+ if(a==='delete'&&confirm('Delete this entry and its repayment history?'))save(items.filter(x=>x.id!==old.id),true)
  if(a.startsWith('remove:')&&confirm('Remove repayment?'))edit({...old,payments:old.payments.filter((_,i)=>i!==+a.split(':')[1])})
  }
  f.onsubmit=e=>{
