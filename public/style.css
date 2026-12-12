@@ -9,3 +9,5 @@
 .saved-popup p{margin:6px 0 18px}
 
 .savings-card{border-top:3px solid #52b9a2}.savings-total{display:block;font-size:clamp(26px,3vw,40px);letter-spacing:-.04em}.savings-accounts{margin-top:12px}.savings-accounts .row{justify-content:space-between}.savings-card .wide{color:#306d60}
+.record-balance{justify-self:start;align-self:start;color:#306d60}
+@media(min-width:851px){.grid>.savings-card,.grid>.record-balance,.grid>.allocation-card{order:-1}}

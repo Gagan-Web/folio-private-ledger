@@ -41,6 +41,36 @@ const stored=await seal(items,k,s)
 items=(await unseal(stored,'testing only 123'))[2]
 assert.equal(category(items.at(-1)),savingsPage)
 for(page=0;page<=8;page++)render()
+// The third submission starts with a stale local cache after a second tab saves.
+demo=false; key=k; salt=s; page=0
+items=[first]; version=await seal(items,k,s)
+const latest=await seal([first,other],k,s)
+let cached=latest, remoteRaw=latest, revision='r2', writeCount=0, confirmations=0
+localStorage.getItem=()=>cached
+localStorage.setItem=(name,value)=>{cached=value}
+cloudSession={id:'user:qa_test',revision:'r1'}
+let errorText='', failAfterCommit=true
+const output={set textContent(value){errorText=value}}
+modal.open=true; modal.querySelector=selector=>selector==='output'?output:null
+modal.close=()=>{modal.open=false}
+const expense={...first,id:'c',name:'Groceries',amount:500}
+const proposed=[first,expense]
+render=()=>{};toast=()=>{};showEntrySaved=()=>{confirmations++}
+cloudRequest=async (session,action,raw)=>{
+ if(action==='read')return {raw:remoteRaw,revision}
+ if(session.revision!==revision)throw Object.assign(Error('Conflict'),{status:409})
+ remoteRaw=raw;revision='r3';writeCount++
+ if(failAfterCommit){failAfterCommit=false;throw TypeError('Failed to fetch')}
+ return {revision}
+}
+await Promise.all([save(proposed),save(proposed)])
+assert.equal(writeCount,1,'third entry must reach cloud even if another tab updated the cache')
+assert.equal(confirmations,0);assert.equal(modal.open,true);assert.match(errorText,/retry|try again/i)
+await save(proposed)
+assert.equal(writeCount,1);assert.equal(confirmations,1);assert.equal(modal.open,false)
+assert.deepEqual((await unseal(remoteRaw,'testing only 123'))[2],[first,other,expense])
+assert.equal(cached,remoteRaw)
+console.log('PASS: stale third submission, double tap, lost acknowledgement, idempotent retry and encrypted readback')
 console.log('PASS: vault round trip, bad password, cost, realised profit, IPO block, debt, interest, repayment, oversell, 8 views')
 })()`)
 const node={addEventListener(){},querySelector(){return this},getItem(){return null}}

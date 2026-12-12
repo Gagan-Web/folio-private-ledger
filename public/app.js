@@ -24,7 +24,12 @@ function toast(msg){$('#toast').textContent=msg;clearTimeout(notice);notice=setT
 function reset(){stopCloud();vault='folio.v1';clearTimeout(timer);items=[];key=salt=version=null;demo=false;page=0;query=filter='';modal.close();modal.innerHTML='';login()}
 function idle(){if(key){clearTimeout(timer);timer=setTimeout(reset,600000)}}
 for(let e of ['keydown','pointerdown','wheel'])document.addEventListener(e,idle)
-window.addEventListener('storage',e=>{if(!demo&&(!e.key||e.key===vault))reset()})
+window.addEventListener('storage',event=>{
+ if(demo || (event.key && event.key!==vault))return
+ if(cloudSession && event.newValue)refreshCloud(false)
+ else reset()
+})
+modal.addEventListener('cancel',event=>{if(busy)event.preventDefault()})
 window.addEventListener('pagehide',reset)
 const enc=new TextEncoder()
 async function derive(password,s){
@@ -185,8 +190,9 @@ function showEntrySaved() {
     cloudSession ? 'Cloud mein save ho gayi hai.' : 'Is device par save ho gayi hai.'
   const popup = document.createElement('dialog')
   popup.className = 'saved-popup'
-  popup.setAttribute('aria-label', 'Entry save ho gayi')
-  popup.innerHTML = '<div class="saved-check" aria-hidden="true">✓</div><h3>Entry save ho gayi!</h3><p></p><button class="primary wide" autofocus>OK</button>'
+  const title = demo ? 'Demo entry added' : 'Entry saved'
+  popup.setAttribute('aria-label', title)
+  popup.innerHTML = '<div class="saved-check" aria-hidden="true">✓</div><h3>'+title+'</h3><p></p><button class="primary wide" autofocus>OK</button>'
   popup.querySelector('p').textContent = explanation
   document.body.append(popup)
   const dismiss = () => popup.close()
@@ -198,22 +204,49 @@ function showEntrySaved() {
 async function save(rows, deleted=false){
  if(busy)return
  busy=true
+ const form=modal.querySelector('#entry')
+ const controls=form ? [...form.elements].filter(control=>control.matches('input,select,button') && !control.disabled) : []
+ const submit=form?.querySelector('[type=submit]')
+ const output=modal.querySelector('output')
+ for(const control of controls)control.disabled=true
+ if(submit)submit.textContent='Saving…'
+ if(output)output.textContent=''
+ let cacheWarning=false
  try{
- calculate(rows)
- if(!demo){
- const k=key
- let raw=await seal(rows,k,salt)
- if(!k||key!==k||version!==localStorage.getItem(vault))throw Error('Vault changed. Unlock again.')
- if(cloudSession){
- const session=cloudSession
- const result=await writeCloudChanges(session,k,items,rows,raw)
- if(session!==cloudSession||key!==k)return
- session.revision=result.revision;rows=result.rows;raw=result.raw
+   calculate(rows)
+   if(!demo){
+     const k=key, session=cloudSession
+     let raw=await seal(rows,k,salt)
+     if(!k || key!==k || cloudSession!==session)throw Error('Vault locked. Sign in again.')
+     if(session){
+       const result=await writeCloudChanges(session,k,items,rows,raw)
+       if(session!==cloudSession || key!==k)return
+       session.revision=result.revision
+       rows=result.rows
+       raw=result.raw
+       // A confirmed cloud write remains successful if this device cannot cache it.
+       try{localStorage.setItem(vault,raw)}catch{cacheWarning=true}
+     }else{
+       if(version!==localStorage.getItem(vault))throw Error('The local vault changed. Reopen it before editing.')
+       localStorage.setItem(vault,raw)
+     }
+     version=raw
+   }
+   items=rows;modal.close();modal.innerHTML='';filter=query='';render()
+   if(deleted)toast('Entry deleted')
+   else showEntrySaved()
+   if(cacheWarning)toast('Saved to cloud. This device could not keep an offline copy.')
+ }catch(error){
+   const message=error.name==='QuotaExceededError' ? 'Device storage is full. Free up space and retry.' :
+     error instanceof TypeError || ['TimeoutError','AbortError'].includes(error.name) ?
+       'Save could not be confirmed. Check your connection and retry with this form.' : error.message
+   if(modal.open && output)output.textContent=message
+   toast(message)
+ }finally{
+   for(const control of controls)control.disabled=false
+   if(submit)submit.textContent='Save entry'
+   busy=false
  }
- localStorage.setItem(vault,raw);version=raw
- }
- items=rows;modal.close();modal.innerHTML='';filter=query='';render();if(deleted)toast('Entry deleted');else showEntrySaved()
- }catch(e){if(modal.open && modal.querySelector('output'))modal.querySelector('output').textContent=e.message;toast(e.name==='QuotaExceededError'?'Storage full. Back up before continuing.':e.message)}finally{busy=false}
 }
 function login(restore=false,legacy=false){
  const existing=!!localStorage.getItem(vault),create=!existing&&!restore
@@ -331,12 +364,12 @@ function savingsSummary(rows) {
  return {latest,changes,total:round(latest.reduce((sum,entry)=>sum+entry.amount,0))}
 }
 function savingsOverview(summary,compact=false) {
+ if(!summary.latest.length)return compact ? btn('Record balance','add:Savings','record-balance') : ''
  const accounts = summary.latest.map(entry=>btn(
    '<span><b>'+esc(entry.name)+'</b><small>As of '+pretty(entry.date)+'</small></span><b>'+money(entry.amount)+'</b>',
    'edit:'+entry.id,'row')).join('')
  return '<article class="savings-card">'+head('Savings',compact?savingsPage:0)+
-   (accounts ? '<strong class="savings-total">'+money(summary.total)+'</strong><small>Latest recorded balance across '+summary.latest.length+' account'+(summary.latest.length===1?'':'s')+'</small><div class="savings-accounts">'+accounts+'</div>' :
-   '<p>Record your account balance on a date to start your savings history.</p>')+
+   '<strong class="savings-total">'+money(summary.total)+'</strong><small>Latest recorded balance across '+summary.latest.length+' account'+(summary.latest.length===1?'':'s')+'</small><div class="savings-accounts">' +accounts+'</div>'+
    (compact?btn('+ Record balance','add:Savings','wide'):'')+'</article>'
 }
 function savingsHistory() {
@@ -394,8 +427,8 @@ function dashboard(c,sorted){
  const stops=data.map(([,v,color])=>color+' '+acc+'% '+(acc+=total?v*100/total:0)+'%')
  const due=items.filter(r=>isLoan(r)&&amount(r)||r.type==='IPO'&&r.close>=day()&&r.status==='Tracking').sort((a,b)=>(isLoan(a)?a.due:a.close).localeCompare(isLoan(b)?b.due:b.close))
  return `<div class="metrics">${card('Invested at cost',c.stocks+c.other,1,1)+card('IPO blocked',c.blocked,2,2)+card('To collect',c.lent,3,3)+card('To repay',c.owed,4,3)}</div>
- <div class="grid">${savingsOverview(c.savings,true)}<article>${head('Money allocation')}<div class="allocation"><div class="ring" style="background:conic-gradient(${total?stops.join(','):'#eeeef5'})"><div><small>Allocated</small><b>${money(total)}</b></div></div><div class="legend">${data.map(([s,n,color])=>`<div><i style="background:${color}"></i>${s}<b>${money(n)}</b></div>`).join('')}</div></div><small>Investments at cost, blocked IPO funds, receivables and latest savings balances.</small></article>
- <article>${head('Coming up')}<div class="scroll">${due.map(r=>{let d=isLoan(r)?r.due:r.close;return btn(`<span class="date">${d.slice(8)}<small>${pretty(d).split(' ')[1]}</small></span><span><b>${esc(r.name)}</b><small>${d<day()?'Overdue · ':''}${r.type==='IPO'?'IPO closes':r.type==='Lent'?'Collect':'Repay'}</small></span><b>${isLoan(r)?money(amount(r)):icon(9)}</b>`,'edit:'+r.id,'row')}).join('')||empty('Loan dates and IPO deadlines will appear here.')}</div></article>
+ <div class="grid"><article class="coming-up">${head('Coming up')}<div class="scroll">${due.map(r=>{let d=isLoan(r)?r.due:r.close;return btn(`<span class="date">${d.slice(8)}<small>${pretty(d).split(' ')[1]}</small></span><span><b>${esc(r.name)}</b><small>${d<day()?'Overdue · ':''}${r.type==='IPO'?'IPO closes':r.type==='Lent'?'Collect':'Repay'}</small></span><b>${isLoan(r)?money(amount(r)):icon(9)}</b>`,'edit:'+r.id,'row')}).join('')||empty('Loan dates and IPO deadlines will appear here.')}</div></article>
+ ${savingsOverview(c.savings,true)}<article class="allocation-card">${head('Money allocation')}<div class="allocation"><div class="ring" style="background:conic-gradient(${total?stops.join(','):'#eeeef5'})"><div><small>Allocated</small><b>${money(total)}</b></div></div><div class="legend">${data.map(([s,n,color])=>`<div><i style="background:${color}"></i>${s}<b>${money(n)}</b></div>`).join('')}</div></div><small>Investments at cost, blocked IPO funds, receivables and latest savings balances.</small></article>
  <article>${head('Recent activity',6)}${sorted.slice(0,5).map(row).join('')||empty('Start with a purchase, payment or loan.')}</article>
  <article>${head('Watchlist',5)}${items.filter(r=>r.type==='Watch').slice(0,4).map(row).join('')}${btn('+ Add stock','add:Watch','wide')}</article></div>`
 }
@@ -418,7 +451,7 @@ function render(){
  app.innerHTML=`<div class="shell"><aside>${brand}<nav>${[0,savingsPage,1,2,3,4,5,6,7].map(i=>btn(icon(i===savingsPage?4:i)+pages[i],'page:'+i,i===page?'selected':'')).join('')}</nav><footer><i>₹</i><span>${cloudSession?.id.startsWith('user:')?esc(cloudSession.id.slice(5)):'My finances'}<small>${demo?'Demo':'Private vault'}</small></span>${btn(icon(7),'lock','lock')}</footer></aside><main>
  ${demo?'<div class="banner">Sample data · Changes are temporary '+btn('Exit demo','lock','link')+'</div>':''}
  <header><div><small>${page?'PERSONAL FINANCE':'WELCOME BACK'}</small><h2>${pages[page]}</h2></div><div class="actions">${btn(icon(7),'lock','mobile')}${page!==7?btn(icon(8)+(page===savingsPage?'Record balance':'Add entry'),'add','primary'):''}</div></header>
- ${page===7?cloudPanel()+`<article><h3>Encrypted backups</h3><p>Auto-lock after 10 minutes of inactivity. Download a separate copy and keep your vault password safe.</p>${demo?'Backups are disabled in demo mode.':btn('Download encrypted backup','backup','primary')} ${btn('Lock vault','lock')}</article>`:page?panel(c)+`<article><header><h3>${page===2?'My IPOs':page===savingsPage?'Balance history':'Entries'}</h3></header><div class="tools"><input id="search" placeholder="Search name or note" value="${esc(query)}">${opts.length>1?'<select aria-label="Filter" id="filter"><option value="">All</option>'+opts.map(t=>'<option '+(filter===t?'selected':'')+'>'+t+'</option>').join('')+'</select>':''}</div><div id="rows">${list()}</div></article>`:list()}
+ ${page===7?cloudPanel()+`<article><h3>Encrypted backups</h3><p>Auto-lock after 10 minutes of inactivity. Download a separate copy and keep your vault password safe.</p>${demo?'Backups are disabled in demo mode.':btn('Download encrypted backup','backup','primary')} ${btn('Lock vault','lock')}</article>`:page===savingsPage && !c.savings.latest.length ? '' : page?panel(c)+`<article><header><h3>${page===2?'My IPOs':page===savingsPage?'Balance history':'Entries'}</h3></header><div class="tools"><input id="search" placeholder="Search name or note" value="${esc(query)}">${opts.length>1?'<select aria-label="Filter" id="filter"><option value="">All</option>'+opts.map(t=>'<option '+(filter===t?'selected':'')+'>'+t+'</option>').join('')+'</select>':''}</div><div id="rows">${list()}</div></article>`:list()}
  </main></div>`
  if($('#search'))$('#search').oninput=e=>{query=e.target.value;$('#rows').innerHTML=list()}
  if($('#filter'))$('#filter').onchange=e=>{filter=e.target.value;$('#rows').innerHTML=list()}
@@ -442,7 +475,7 @@ function edit(old={},kind=old.type||groups[page]?.[0]||'Buy'){
  ${field('note','Note / account / payment method','text',old.note,'')}
  ${l?'<small>Simple interest on outstanding principal, actual days / 365. Monthly rate × 12. Payments cover interest first.</small>':''}
  ${l&&old.id?`<p>Due ${money(loan(old).balance)} including ${money(loan(old).interest)} interest</p>${old.payments.map((p,i)=>'<div class="row">'+pretty(p.date)+' · '+money(p.amount)+' '+esc(p.note)+btn('Remove','remove:'+i)+'</div>').join('')}<h4>Record repayment</h4><div class="pair">${field('paid','Amount ₹','number','','')+date('when','Paid on',day(),true)}</div>${field('memo','Repayment note','text','','')}`:''}
- <output></output><header>${old.id?btn('Delete','delete','danger'):btn('Cancel','close')}<button class="primary">Save entry</button></header></form>`
+ <output role="alert"></output><header>${old.id?btn('Delete','delete','danger'):btn('Cancel','close')}<button type="submit" class="primary">Save entry</button></header></form>`
  if(!modal.open)modal.showModal()
  const f=$('#entry'),el=f.elements
  if(!old.id)el.type.onchange=()=>edit({},el.type.value)
