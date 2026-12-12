@@ -25,23 +25,31 @@ module.exports = async function vault(req, res) {
   if (action !== 'read' && !encryptedEnvelope(raw)) return res.status(400).end()
   const path = (named ? 'accounts/' : 'vaults/') + pathId + '.json'
   try {
-    const { get, put } = await import('@vercel/blob')
-    const existing = await get(path, { access:'private', useCache:false })
+    const { get, list, put } = await import('@vercel/blob')
+    const prefix = path.slice(0, -5) + '/versions/'
+    // A lower fixed-width filename is a newer snapshot. Every write claims a new slot.
+    const versions = await list({prefix,limit:1})
+    const latest = versions.blobs[0]
+    const currentPath = latest ? latest.pathname : path
+    const existing = await get(currentPath, {access:'private',useCache:false})
     const auth = hash(proof)
-    let storageEtag
+    let destination = path
     if (existing) {
       if (action === 'register') return res.status(409).end()
       const saved = await new Response(existing.stream).json()
       if (!timingSafeEqual(Buffer.from(saved.auth), Buffer.from(auth))) return res.status(403).end()
-      storageEtag = existing.blob.etag
-      const etag = hash(saved.raw)
-      if (action === 'read') return res.json(revision === etag ? { revision } : { revision:etag, raw:saved.raw })
-      if (saved.raw === raw) return res.json({revision:etag})
-      if (action === 'create' || !revision || (revision !== etag && revision !== storageEtag)) return res.status(409).end()
+      const currentRevision = hash(saved.raw)
+      if (action === 'read') return res.json(revision === currentRevision ? {revision} : {revision:currentRevision,raw:saved.raw})
+      if (saved.raw === raw) return res.json({revision:currentRevision})
+      if (action === 'create' || !revision || (revision !== currentRevision && revision !== existing.blob.etag)) return res.status(409).end()
+      const slot = latest ? Number(currentPath.slice(prefix.length,-5))-1 : 999999999999
+      if (!Number.isSafeInteger(slot) || slot < 0) throw Error('Invalid vault version')
+      destination = prefix + String(slot).padStart(12,'0') + '.json'
+    } else if (latest) {
+      return res.status(503).end()
     } else if (!['create','register'].includes(action)) return res.status(404).end()
-    await put(path, JSON.stringify({auth,raw}), {
-      access:'private', addRandomSuffix:false, contentType:'application/json',
-      allowOverwrite:action === 'write', ...(action === 'write' ? {ifMatch:storageEtag} : {})
+    await put(destination, JSON.stringify({auth,raw}), {
+      access:'private',addRandomSuffix:false,contentType:'application/json',allowOverwrite:false
     })
     return res.json({revision:hash(raw)})
   } catch (error) {
