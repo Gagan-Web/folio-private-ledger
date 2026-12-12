@@ -14,7 +14,11 @@ const pages=['Overview','Investments','IPO tracker','Loans & dues','Payments','W
 const groups=[[],['Buy','Sell','Investment','Withdrawal'],['IPO'],['Lent','Borrowed'],['Expense','Income'],['Watch']]
 const savingsPage = 8
 groups[savingsPage] = ['Savings']
-const types=groups.flat()
+const pageForType = new Map()
+groups.forEach((group,pageIndex) => {
+  for (const type of group) pageForType.set(type,pageIndex)
+})
+const types = Array.from(pageForType.keys())
 const btn=(s,a,c='')=>`<button type="button" class="${c}" aria-label="${a==="lock"?(s==="Exit demo"?s:"Lock vault"):a==="show"?"Show or hide password":a==="close"?"Close":esc(s.replace(/<[^>]*>/g,""))}" data-a="${esc(a)}">${s}</button>`
 function toast(msg){$('#toast').textContent=msg;clearTimeout(notice);notice=setTimeout(()=>$('#toast').textContent='',3600)}
 function reset(){stopCloud();vault='folio.v1';clearTimeout(timer);items=[];key=salt=version=null;demo=false;page=0;query=filter='';modal.close();modal.innerHTML='';login()}
@@ -370,7 +374,7 @@ function calculate(rows){
  return {savings,holdings,realized,lent,owed,blocked,other,stocks,income,expense}
 }
 
-function category(r){return types.includes(r.type)?groups.findIndex(g=>g.includes(r.type)):3}
+function category(r){return pageForType.get(r.type) ?? 3}
 const isLoan=r=>category(r)===3
 const active=r=>r.open<=day()&&r.close>=day()
 function amount(r){return ['Buy','Sell'].includes(r.type)||r.type==='IPO'&&r.status==='Allotted'?r.qty*r.price:isLoan(r)?loan(r).balance:r.amount}
