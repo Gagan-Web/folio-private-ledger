@@ -389,12 +389,12 @@ const empty=s=>'<p class="empty">'+s+'</p>'
 const head=(s,p)=>`<header><h3>${s}</h3>${p?btn('View all '+icon(9),'page:'+p,'link'):''}</header>`
 const card=(s,n,i,p)=>btn(`<span>${icon(i)}${s}</span><strong>${money(n)}</strong>`,'page:'+p,'metric')
 function dashboard(c,sorted){
- const data=[['Stocks',c.stocks,'#7054eb'],['Other investments',Math.max(c.other,0),'#52c8b1'],['IPO blocked',c.blocked,'#ffb461'],['To collect',c.lent,'#c0adff']]
+ const data=[['Stocks',c.stocks,'#7054eb'],['Other investments',Math.max(c.other,0),'#52c8b1'],['IPO blocked',c.blocked,'#ffb461'],['To collect',c.lent,'#c0adff'],['Savings',c.savings.total,'#2184bd']]
  const total=data.reduce((s,a)=>s+a[1],0);let acc=0
  const stops=data.map(([,v,color])=>color+' '+acc+'% '+(acc+=total?v*100/total:0)+'%')
  const due=items.filter(r=>isLoan(r)&&amount(r)||r.type==='IPO'&&r.close>=day()&&r.status==='Tracking').sort((a,b)=>(isLoan(a)?a.due:a.close).localeCompare(isLoan(b)?b.due:b.close))
  return `<div class="metrics">${card('Invested at cost',c.stocks+c.other,1,1)+card('IPO blocked',c.blocked,2,2)+card('To collect',c.lent,3,3)+card('To repay',c.owed,4,3)}</div>
- <div class="grid">${savingsOverview(c.savings,true)}<article>${head('Money allocation')}<div class="allocation"><div class="ring" style="background:conic-gradient(${total?stops.join(','):'#eeeef5'})"><div><small>Allocated</small><b>${money(total)}</b></div></div><div class="legend">${data.map(([s,n,color])=>`<div><i style="background:${color}"></i>${s}<b>${money(n)}</b></div>`).join('')}</div></div><small>Cost basis and receivables • excludes debts and cash</small></article>
+ <div class="grid">${savingsOverview(c.savings,true)}<article>${head('Money allocation')}<div class="allocation"><div class="ring" style="background:conic-gradient(${total?stops.join(','):'#eeeef5'})"><div><small>Allocated</small><b>${money(total)}</b></div></div><div class="legend">${data.map(([s,n,color])=>`<div><i style="background:${color}"></i>${s}<b>${money(n)}</b></div>`).join('')}</div></div><small>Investments at cost, blocked IPO funds, receivables and latest savings balances.</small></article>
  <article>${head('Coming up')}<div class="scroll">${due.map(r=>{let d=isLoan(r)?r.due:r.close;return btn(`<span class="date">${d.slice(8)}<small>${pretty(d).split(' ')[1]}</small></span><span><b>${esc(r.name)}</b><small>${d<day()?'Overdue · ':''}${r.type==='IPO'?'IPO closes':r.type==='Lent'?'Collect':'Repay'}</small></span><b>${isLoan(r)?money(amount(r)):icon(9)}</b>`,'edit:'+r.id,'row')}).join('')||empty('Loan dates and IPO deadlines will appear here.')}</div></article>
  <article>${head('Recent activity',6)}${sorted.slice(0,5).map(row).join('')||empty('Start with a purchase, payment or loan.')}</article>
  <article>${head('Watchlist',5)}${items.filter(r=>r.type==='Watch').slice(0,4).map(row).join('')}${btn('+ Add stock','add:Watch','wide')}</article></div>`
