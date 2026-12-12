@@ -28,20 +28,22 @@ module.exports = async function vault(req, res) {
     const { get, put } = await import('@vercel/blob')
     const existing = await get(path, { access:'private', useCache:false })
     const auth = hash(proof)
+    let storageEtag
     if (existing) {
       if (action === 'register') return res.status(409).end()
       const saved = await new Response(existing.stream).json()
       if (!timingSafeEqual(Buffer.from(saved.auth), Buffer.from(auth))) return res.status(403).end()
-      const etag = existing.blob.etag
+      storageEtag = existing.blob.etag
+      const etag = hash(saved.raw)
       if (action === 'read') return res.json(revision === etag ? { revision } : { revision:etag, raw:saved.raw })
       if (saved.raw === raw) return res.json({revision:etag})
-      if (action === 'create' || !revision || revision !== etag) return res.status(409).end()
+      if (action === 'create' || !revision || (revision !== etag && revision !== storageEtag)) return res.status(409).end()
     } else if (!['create','register'].includes(action)) return res.status(404).end()
-    const saved = await put(path, JSON.stringify({auth,raw}), {
+    await put(path, JSON.stringify({auth,raw}), {
       access:'private', addRandomSuffix:false, contentType:'application/json',
-      allowOverwrite:action === 'write', ...(action === 'write' ? {ifMatch:revision} : {})
+      allowOverwrite:action === 'write', ...(action === 'write' ? {ifMatch:storageEtag} : {})
     })
-    return res.json({revision:saved.etag})
+    return res.json({revision:hash(raw)})
   } catch (error) {
     if (/precondition|already exists/i.test(error.name + ' ' + error.message)) return res.status(409).end()
     console.error('Vault storage request failed', error.name)

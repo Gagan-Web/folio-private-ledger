@@ -19,6 +19,12 @@ assert.equal(loan(r).balance,11200)
 r.payments.push({date:day(),amount:2200})
 assert.equal(loan(r).principal,9000)
 assert.throws(()=>calculate([{type:'Sell',name:'X',qty:2,date:day()}]))
+const first={id:'a',type:'Expense',name:'First',amount:10,date:day()}
+const other={...first,id:'b',name:'Second'}
+const third={id:'c',type:'Lent',name:'Sample borrower',date:day(),due:day(30),rate:0,period:'Monthly',amount:45000,payments:[]}
+assert.deepEqual(mergeEntryChanges([first],[first,third],[first,other]),[first,other,third])
+assert.deepEqual(mergeEntryChanges([first],[first,third],[first,other,third]),[first,other,third])
+assert.throws(()=>mergeEntryChanges([first],[{...first,amount:20}],[{...first,amount:30}]),/specific entry/)
 for(page=0;page<8;page++)render()
 console.log('PASS: vault round trip, bad password, cost, realised profit, IPO block, debt, interest, repayment, oversell, 8 views')
 })()`)

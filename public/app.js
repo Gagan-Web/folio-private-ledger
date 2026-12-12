@@ -62,7 +62,7 @@ async function cloudRequest(session, action, raw) {
       if(action==='register' && response.status===409)throw Error('Username already in use. Choose another or sign in.')
       if([403,404].includes(response.status))throw Error('Check your username and password.')
     }
-    throw Error(messages[response.status] || 'Cloud unavailable. Try again when online.')
+    throw Object.assign(Error(messages[response.status] || 'Cloud unavailable. Try again when online.'), {status:response.status})
   }
   const value = await response.json()
   if (!value.revision) throw Error('Missing cloud version. Refresh before editing.')
@@ -137,19 +137,57 @@ function cloudForm(enable) {
   }
 }
 
+function mergeEntryChanges(base, edited, latest) {
+  const byId = rows => new Map(rows.map(row => [row.id,row]))
+  const before = byId(base), after = byId(edited), merged = byId(latest)
+  const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b)
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const old = before.get(id), proposed = after.get(id), remote = merged.get(id)
+    if (equal(old,proposed) || equal(remote,proposed)) continue
+    if (!equal(old,remote)) throw Error('This specific entry also changed elsewhere. Copy your pending edits, then reopen the latest entry before saving.')
+    if (proposed) merged.set(id,proposed)
+    else merged.delete(id)
+  }
+  const rows = [...merged.values()]
+  calculate(rows)
+  return rows
+}
+
+async function writeCloudChanges(session, activeKey, base, edited, initialRaw) {
+  let rows = edited, raw = initialRaw, revision = session.revision
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (cloudSession !== session || key !== activeKey) throw Error('Vault locked.')
+    try {
+      const saved = await cloudRequest({...session,revision},'write',raw)
+      return {rows,raw,revision:saved.revision}
+    } catch (error) {
+      if (error.status !== 409) throw error
+      const latest = await cloudRequest({...session,revision:null},'read')
+      const sealed = JSON.parse(latest.raw)
+      const bytes = await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(sealed.iv)},activeKey,new Uint8Array(sealed.data))
+      const remote = JSON.parse(new TextDecoder().decode(bytes))
+      rows = mergeEntryChanges(base,edited,remote)
+      revision = latest.revision
+      if (JSON.stringify(rows) === JSON.stringify(remote)) return {rows,raw:latest.raw,revision}
+      raw = await seal(rows,activeKey,sealed.salt)
+    }
+  }
+  throw Error('Cloud is busy. Your form is still open. Tap Save entry again.')
+}
 async function save(rows){
  if(busy)return
  busy=true
  try{
  calculate(rows)
  if(!demo){
- const k=key,raw=await seal(rows,k,salt)
+ const k=key
+ let raw=await seal(rows,k,salt)
  if(!k||key!==k||version!==localStorage.getItem(vault))throw Error('Vault changed. Unlock again.')
  if(cloudSession){
  const session=cloudSession
- const result=await cloudRequest(session,'write',raw)
+ const result=await writeCloudChanges(session,k,items,rows,raw)
  if(session!==cloudSession||key!==k)return
- session.revision=result.revision
+ session.revision=result.revision;rows=result.rows;raw=result.raw
  }
  localStorage.setItem(vault,raw);version=raw
  }
@@ -324,6 +362,7 @@ function render(){
 }
 
 function edit(old={},kind=old.type||groups[page]?.[0]||'Buy'){
+ const draftId=old.id||crypto.randomUUID()
  const t=kind,l=['Lent','Borrowed'].includes(t),ipo=t==='IPO',trade=['Buy','Sell'].includes(t)
  const field=(k,s,type='text',v=old[k]??'',extra='required')=>`<label>${s}<input name="${k}" type="${type}" value="${esc(v)}" ${extra} ${type==='number'?'step="'+(k==='qty'?'1':'0.01')+'" min="'+(k==='rate'||k==='amount'&&(ipo||t==='Watch')?0:k==='qty'?1:0.01)+'" max="9999999999"':type==='date'?'':'maxlength="150"'}></label>`
  const select=(k,s,values,v)=>`<label>${s}<select name="${k}">${values.map(x=>'<option '+(x===v?'selected':'')+'>'+x+'</option>').join('')}</select></label>`
@@ -352,7 +391,7 @@ function edit(old={},kind=old.type||groups[page]?.[0]||'Buy'){
  }
  f.onsubmit=e=>{
  e.preventDefault()
- const r=Object.fromEntries(new FormData(f));r.type=t;r.id=old.id||crypto.randomUUID();r.name=r.name.trim()
+ const r=Object.fromEntries(new FormData(f));r.type=t;r.id=draftId;r.name=r.name.trim()
  const fail=m=>f.querySelector('output').textContent=m
  if(!r.name)return fail('Enter a name.')
  for(let k of ['amount','price','qty','rate','paid'])if(k in r)r[k]=Number(r[k])
