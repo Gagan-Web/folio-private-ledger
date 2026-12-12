@@ -7,3 +7,5 @@
 .saved-popup::backdrop{background:#17132c55}
 .saved-check{display:grid;place-items:center;width:48px;height:48px;margin:0 auto 12px;border-radius:50%;background:#dcf9ef;color:#13684d;font-size:27px;font-weight:700}
 .saved-popup p{margin:6px 0 18px}
+
+.savings-card{border-top:3px solid #52b9a2}.savings-total{display:block;font-size:clamp(26px,3vw,40px);letter-spacing:-.04em}.savings-accounts{margin-top:12px}.savings-accounts .row{justify-content:space-between}.savings-card .wide{color:#306d60}

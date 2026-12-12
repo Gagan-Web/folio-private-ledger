@@ -25,7 +25,15 @@ const third={id:'c',type:'Lent',name:'Sample borrower',date:day(),due:day(30),ra
 assert.deepEqual(mergeEntryChanges([first],[first,third],[first,other]),[first,other,third])
 assert.deepEqual(mergeEntryChanges([first],[first,third],[first,other,third]),[first,other,third])
 assert.throws(()=>mergeEntryChanges([first],[{...first,amount:20}],[{...first,amount:30}]),/specific entry/)
-for(page=0;page<8;page++)render()
+const balance=(id,name,date,amount)=>({id,type:'Savings',name,date,amount})
+const balances=[balance('2','SBI','2026-12-12',3500),balance('1','sbi','2026-12-01',5000),balance('3','Other','2026-12-10',0)]
+const report=calculate(balances)
+assert.equal(report.savings.total,3500)
+assert.equal(report.savings.changes.get('2'),-1500)
+assert.equal(report.income,0)
+assert.equal(report.stocks,0)
+assert.throws(()=>calculate([...balances,balance('4',' SBI ','2026-12-12',100)]),/already exists/)
+for(page=0;page<=8;page++)render()
 console.log('PASS: vault round trip, bad password, cost, realised profit, IPO block, debt, interest, repayment, oversell, 8 views')
 })()`)
 const node={addEventListener(){},querySelector(){return this},getItem(){return null}}

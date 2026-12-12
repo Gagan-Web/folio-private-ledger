@@ -10,8 +10,10 @@ let items=[],key,salt,version,demo=false,page=0,filter='',query='',timer,notice,
 const paths=['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','M3 19V5M3 19h18M6 14l5-6 4 3 6-7M16 4h5v5','M3 21h18M5 21V7l10-4v18M15 10h4v11M9 10h2M9 14h2','M3 8h17l-4-4M21 16H4l4 4','M3 6h18v13H3zM3 10h18M7 15h3','M12 3l3 6 6 1-4.5 4.5L18 21l-6-3-6 3 1.5-6.5L3 10l6-1z','M4 4h16v16H4zM8 8h8M8 12h8M8 16h5','M5 11h14v10H5zM8 11V7a4 4 0 018 0v4M12 15v2','M12 5v14M5 12h14','M5 12h14m-6-6 6 6-6 6','M3 12Q12 -2 21 12Q12 26 3 12M15 12a3 3 0 11-6 0 3 3 0 016 0']
 const icon=i=>`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[i]}"/></svg>`
 const brand='<strong class="brand"><i></i>Folio</strong>'
-const pages=['Overview','Investments','IPO tracker','Loans & dues','Payments','Watchlist','All activity','Vault & backup']
+const pages=['Overview','Investments','IPO tracker','Loans & dues','Payments','Watchlist','All activity','Vault & backup','Savings']
 const groups=[[],['Buy','Sell','Investment','Withdrawal'],['IPO'],['Lent','Borrowed'],['Expense','Income'],['Watch']]
+const savingsPage = 8
+groups[savingsPage] = ['Savings']
 const types=groups.flat()
 const btn=(s,a,c='')=>`<button type="button" class="${c}" aria-label="${a==="lock"?(s==="Exit demo"?s:"Lock vault"):a==="show"?"Show or hide password":a==="close"?"Close":esc(s.replace(/<[^>]*>/g,""))}" data-a="${esc(a)}">${s}</button>`
 function toast(msg){$('#toast').textContent=msg;clearTimeout(notice);notice=setTimeout(()=>$('#toast').textContent='',3600)}
@@ -304,7 +306,47 @@ function loan(r){
  }
  accrue(day());return {principal,interest:round(interest),balance:round(principal+interest)}
 }
+function savingsSummary(rows) {
+ const accounts = new Map()
+ for (const entry of rows) {
+   if (entry.type !== 'Savings') continue
+   const account = entry.name.trim().replace(/\s+/g,' ').toLowerCase()
+   if (!accounts.has(account)) accounts.set(account,[])
+   accounts.get(account).push(entry)
+ }
+ const latest = [], changes = new Map()
+ for (const history of accounts.values()) {
+   history.sort((a,b)=>a.date.localeCompare(b.date))
+   for (let index=1; index<history.length; index++) {
+     if (history[index].date === history[index-1].date) throw Error('A balance already exists for this account on this date. Open that entry to edit it.')
+     changes.set(history[index].id,round(history[index].amount-history[index-1].amount))
+   }
+   latest.push(history[history.length-1])
+ }
+ latest.sort((a,b)=>a.name.localeCompare(b.name))
+ return {latest,changes,total:round(latest.reduce((sum,entry)=>sum+entry.amount,0))}
+}
+function savingsOverview(summary,compact=false) {
+ const accounts = summary.latest.map(entry=>btn(
+   '<span><b>'+esc(entry.name)+'</b><small>As of '+pretty(entry.date)+'</small></span><b>'+money(entry.amount)+'</b>',
+   'edit:'+entry.id,'row')).join('')
+ return '<article class="savings-card">'+head('Savings',compact?savingsPage:0)+
+   (accounts ? '<strong class="savings-total">'+money(summary.total)+'</strong><small>Latest recorded balance across '+summary.latest.length+' account'+(summary.latest.length===1?'':'s')+'</small><div class="savings-accounts">'+accounts+'</div>' :
+   '<p>Record your account balance on a date to start your savings history.</p>')+
+   (compact?btn('+ Record balance','add:Savings','wide'):'')+'</article>'
+}
+function savingsHistory() {
+ const summary=savingsSummary(items)
+ const history=items.filter(entry=>entry.type==='Savings' && [entry.name,entry.note].join(' ').toLowerCase().includes(query.toLowerCase()))
+   .sort((a,b)=>b.date.localeCompare(a.date)||a.name.localeCompare(b.name))
+ return history.map(entry=>{
+   const change=summary.changes.get(entry.id)
+   const changeText=change===undefined?'First record':change===0?'No change':(change>0?'+':'−')+money(Math.abs(change))+' since previous'
+   return btn('<span><b>'+esc(entry.name)+'</b><small>'+pretty(entry.date)+(entry.note?' · '+esc(entry.note):'')+'</small></span><span><b>'+money(entry.amount)+'</b><small>'+changeText+'</small></span>','edit:'+entry.id,'row')
+ }).join('') || empty('No matching balances.')
+}
 function calculate(rows){
+ const savings=savingsSummary(rows)
  let holdings=new Map(),realized=0,lent=0,owed=0,blocked=0,other=0,income=0,expense=0
  for(let r of [...rows].sort((a,b)=>a.date.localeCompare(b.date))){
  let a=r.amount,n=r.name.toUpperCase()
@@ -325,7 +367,7 @@ function calculate(rows){
  if(r.type==='Income')income+=a
  }
  let stocks=[...holdings.values()].reduce((s,h)=>s+h.cost,0)
- return {holdings,realized,lent,owed,blocked,other,stocks,income,expense}
+ return {savings,holdings,realized,lent,owed,blocked,other,stocks,income,expense}
 }
 
 function category(r){return types.includes(r.type)?groups.findIndex(g=>g.includes(r.type)):3}
@@ -338,7 +380,7 @@ function desc(r){
  if(['Buy','Sell'].includes(r.type))return r.type+' · '+r.qty+' × '+money(r.price)
  return (r.type==='Watch'?'Target':r.type)+(r.note?' · '+r.note:'')
 }
-function row(r){return btn(`<i class="chip c${category(r)}">${icon(category(r))}</i><span><b>${esc(r.name)}</b><small>${esc(desc(r))}</small></span><span><b>${amount(r)?money(amount(r)):isLoan(r)?'₹0':'—'}</b><small>${pretty(r.date)}</small></span>`,'edit:'+r.id,'row')}
+function row(r){return btn(`<i class="chip c${category(r)}">${icon(r.type==='Savings'?4:category(r))}</i><span><b>${esc(r.name)}</b><small>${esc(desc(r))}</small></span><span><b>${amount(r)?money(amount(r)):isLoan(r)||r.type==='Savings'?'₹0':'—'}</b><small>${pretty(r.date)}</small></span>`,'edit:'+r.id,'row')}
 const empty=s=>'<p class="empty">'+s+'</p>'
 const head=(s,p)=>`<header><h3>${s}</h3>${p?btn('View all '+icon(9),'page:'+p,'link'):''}</header>`
 const card=(s,n,i,p)=>btn(`<span>${icon(i)}${s}</span><strong>${money(n)}</strong>`,'page:'+p,'metric')
@@ -348,12 +390,13 @@ function dashboard(c,sorted){
  const stops=data.map(([,v,color])=>color+' '+acc+'% '+(acc+=total?v*100/total:0)+'%')
  const due=items.filter(r=>isLoan(r)&&amount(r)||r.type==='IPO'&&r.close>=day()&&r.status==='Tracking').sort((a,b)=>(isLoan(a)?a.due:a.close).localeCompare(isLoan(b)?b.due:b.close))
  return `<div class="metrics">${card('Invested at cost',c.stocks+c.other,1,1)+card('IPO blocked',c.blocked,2,2)+card('To collect',c.lent,3,3)+card('To repay',c.owed,4,3)}</div>
- <div class="grid"><article>${head('Money allocation')}<div class="allocation"><div class="ring" style="background:conic-gradient(${total?stops.join(','):'#eeeef5'})"><div><small>Allocated</small><b>${money(total)}</b></div></div><div class="legend">${data.map(([s,n,color])=>`<div><i style="background:${color}"></i>${s}<b>${money(n)}</b></div>`).join('')}</div></div><small>Cost basis and receivables • excludes debts and cash</small></article>
+ <div class="grid">${savingsOverview(c.savings,true)}<article>${head('Money allocation')}<div class="allocation"><div class="ring" style="background:conic-gradient(${total?stops.join(','):'#eeeef5'})"><div><small>Allocated</small><b>${money(total)}</b></div></div><div class="legend">${data.map(([s,n,color])=>`<div><i style="background:${color}"></i>${s}<b>${money(n)}</b></div>`).join('')}</div></div><small>Cost basis and receivables • excludes debts and cash</small></article>
  <article>${head('Coming up')}<div class="scroll">${due.map(r=>{let d=isLoan(r)?r.due:r.close;return btn(`<span class="date">${d.slice(8)}<small>${pretty(d).split(' ')[1]}</small></span><span><b>${esc(r.name)}</b><small>${d<day()?'Overdue · ':''}${r.type==='IPO'?'IPO closes':r.type==='Lent'?'Collect':'Repay'}</small></span><b>${isLoan(r)?money(amount(r)):icon(9)}</b>`,'edit:'+r.id,'row')}).join('')||empty('Loan dates and IPO deadlines will appear here.')}</div></article>
  <article>${head('Recent activity',6)}${sorted.slice(0,5).map(row).join('')||empty('Start with a purchase, payment or loan.')}</article>
  <article>${head('Watchlist',5)}${items.filter(r=>r.type==='Watch').slice(0,4).map(row).join('')}${btn('+ Add stock','add:Watch','wide')}</article></div>`
 }
 function panel(c){
+ if(page===savingsPage)return savingsOverview(c.savings)
  if(page===1)return `<article>${head('Holdings at cost')}<p>Realised P&L ${money(c.realized)} · Other net contributions ${money(c.other)}</p>${[...c.holdings].filter(([,h])=>h.qty).map(([n,h])=>`<div class="row"><span><b>${esc(n)}</b><small>${h.qty} shares · Avg ${money(h.cost/h.qty)}</small></span><b>${money(h.cost)}</b></div>`).join('')||empty('Add a buy or allotted IPO to see holdings.')}</article>`
  if(page===2)return `<article>${head('Open IPOs · India')}<p>${feed===null?'Refresh to check NSE for current public issues.':feed===false?'NSE feed unavailable. Check the exchange and add issues manually.':feed.some(active)?'NSE public issues • verify issue type and dates before applying.':'No matching rows returned. Check NSE for updates.'}</p>${btn('Refresh NSE','refresh')} <a href="https://www.nseindia.com/market-data/all-upcoming-issues-ipo" target="_blank" rel="noreferrer">Check NSE ↗</a> ${(feed||[]).filter(active).map(r=>btn(esc(r.name)+' · closes '+pretty(r.close)+' · '+esc(r.band)+' +','issue:'+feed.indexOf(r),'wide')).join('')}</article>`
  if(page===3)return '<div class="metrics">'+card('Collect',c.lent,3,3)+card('Repay',c.owed,4,3)+'</div>'
@@ -361,16 +404,17 @@ function panel(c){
  return ''
 }
 function list(){
+ if(page===savingsPage)return savingsHistory()
  let rows=items.flatMap(r=>[r,...(page===6&&isLoan(r)?r.payments.map(p=>({...r,type:r.type==='Lent'?'Received':'Repaid',date:p.date,amount:p.amount,note:p.note})):[])]).reverse().sort((a,b)=>b.date.localeCompare(a.date))
  if(!page)return dashboard(calculate(items),rows)
  return rows.filter(r=>(page===6||category(r)===page)&&(!filter||filter===r.type||filter===r.status||filter==='Open'&&active(r))&&[r.name,r.note,r.type].join(' ').toLowerCase().includes(query.toLowerCase())).map(row).join('')||empty('No matching entries. Use + Add entry to get started.')
 }
 function render(){
  const c=calculate(items),opts=page===2?['Open','Tracking','Applied','Allotted','Not allotted','Withdrawn']:groups[page]||types
- app.innerHTML=`<div class="shell"><aside>${brand}<nav>${pages.map((s,i)=>btn(icon(i)+s,'page:'+i,i===page?'selected':'')).join('')}</nav><footer><i>₹</i><span>${cloudSession?.id.startsWith('user:')?esc(cloudSession.id.slice(5)):'My finances'}<small>${demo?'Demo':'Private vault'}</small></span>${btn(icon(7),'lock','lock')}</footer></aside><main>
+ app.innerHTML=`<div class="shell"><aside>${brand}<nav>${[0,savingsPage,1,2,3,4,5,6,7].map(i=>btn(icon(i===savingsPage?4:i)+pages[i],'page:'+i,i===page?'selected':'')).join('')}</nav><footer><i>₹</i><span>${cloudSession?.id.startsWith('user:')?esc(cloudSession.id.slice(5)):'My finances'}<small>${demo?'Demo':'Private vault'}</small></span>${btn(icon(7),'lock','lock')}</footer></aside><main>
  ${demo?'<div class="banner">Sample data · Changes are temporary '+btn('Exit demo','lock','link')+'</div>':''}
- <header><div><small>${page?'PERSONAL FINANCE':'WELCOME BACK'}</small><h2>${pages[page]}</h2></div><div class="actions">${btn(icon(7),'lock','mobile')}${page!==7?btn(icon(8)+'Add entry','add','primary'):''}</div></header>
- ${page===7?cloudPanel()+`<article><h3>Encrypted backups</h3><p>Auto-lock after 10 minutes of inactivity. Download a separate copy and keep your vault password safe.</p>${demo?'Backups are disabled in demo mode.':btn('Download encrypted backup','backup','primary')} ${btn('Lock vault','lock')}</article>`:page?panel(c)+`<article><header><h3>${page===2?'My IPOs':'Entries'}</h3></header><div class="tools"><input id="search" placeholder="Search name or note" value="${esc(query)}">${opts.length>1?'<select aria-label="Filter" id="filter"><option value="">All</option>'+opts.map(t=>'<option '+(filter===t?'selected':'')+'>'+t+'</option>').join('')+'</select>':''}</div><div id="rows">${list()}</div></article>`:list()}
+ <header><div><small>${page?'PERSONAL FINANCE':'WELCOME BACK'}</small><h2>${pages[page]}</h2></div><div class="actions">${btn(icon(7),'lock','mobile')}${page!==7?btn(icon(8)+(page===savingsPage?'Record balance':'Add entry'),'add','primary'):''}</div></header>
+ ${page===7?cloudPanel()+`<article><h3>Encrypted backups</h3><p>Auto-lock after 10 minutes of inactivity. Download a separate copy and keep your vault password safe.</p>${demo?'Backups are disabled in demo mode.':btn('Download encrypted backup','backup','primary')} ${btn('Lock vault','lock')}</article>`:page?panel(c)+`<article><header><h3>${page===2?'My IPOs':page===savingsPage?'Balance history':'Entries'}</h3></header><div class="tools"><input id="search" placeholder="Search name or note" value="${esc(query)}">${opts.length>1?'<select aria-label="Filter" id="filter"><option value="">All</option>'+opts.map(t=>'<option '+(filter===t?'selected':'')+'>'+t+'</option>').join('')+'</select>':''}</div><div id="rows">${list()}</div></article>`:list()}
  </main></div>`
  if($('#search'))$('#search').oninput=e=>{query=e.target.value;$('#rows').innerHTML=list()}
  if($('#filter'))$('#filter').onchange=e=>{filter=e.target.value;$('#rows').innerHTML=list()}
@@ -379,15 +423,15 @@ function render(){
 function edit(old={},kind=old.type||groups[page]?.[0]||'Buy'){
  const draftId=old.id||crypto.randomUUID()
  const t=kind,l=['Lent','Borrowed'].includes(t),ipo=t==='IPO',trade=['Buy','Sell'].includes(t)
- const field=(k,s,type='text',v=old[k]??'',extra='required')=>`<label>${s}<input name="${k}" type="${type}" value="${esc(v)}" ${extra} ${type==='number'?'step="'+(k==='qty'?'1':'0.01')+'" min="'+(k==='rate'||k==='amount'&&(ipo||t==='Watch')?0:k==='qty'?1:0.01)+'" max="9999999999"':type==='date'?'':'maxlength="150"'}></label>`
+ const field=(k,s,type='text',v=old[k]??'',extra='required')=>`<label>${s}<input name="${k}" type="${type}" value="${esc(v)}" ${extra} ${type==='number'?'step="'+(k==='qty'?'1':'0.01')+'" min="'+(k==='rate'||k==='amount'&&(ipo||t==='Watch'||t==='Savings')?0:k==='qty'?1:0.01)+'" max="9999999999"':type==='date'?'':'maxlength="150"'}></label>`
  const select=(k,s,values,v)=>`<label>${s}<select name="${k}">${values.map(x=>'<option '+(x===v?'selected':'')+'>'+x+'</option>').join('')}</select></label>`
  const date=(k,s,v,past=false)=>field(k,s,'date',old[k]||v,'required '+(past?'max="'+day()+'"':''))
  const shares=field('qty','Shares','number')+field('price','Price per share ₹','number')
  modal.innerHTML=`<form id="entry"><header><h3>${old.id?'Edit entry':'New entry'}</h3>${btn('×','close')}</header>
  ${old.id?'<p>'+t+'</p>':select('type','Entry type',types,t)}
- ${field('name',l?'Person':trade||t==='Watch'?'Stock symbol':ipo?'IPO name / symbol':'Name or category')}
+ ${t==='Savings'?field('name','Account name','text',old.name||'','required list="known-accounts" placeholder="e.g. SBI Savings"')+'<datalist id="known-accounts">'+savingsSummary(items).latest.map(entry=>'<option value="'+esc(entry.name)+'"></option>').join('')+'</datalist>':field('name',l?'Person':trade||t==='Watch'?'Stock symbol':ipo?'IPO name / symbol':'Name or category')}
  <div class="pair">${date('date',ipo?'Entry / allotment date':'Date',day(),true)}
- ${trade?shares:field('amount',l?'Principal ₹':ipo?'Bid amount ₹':t==='Watch'?'Target ₹ (optional)':'Amount ₹','number',old.amount??(ipo?0:''),t==='Watch'?'':'required')}
+ ${trade?shares:field('amount',t==='Savings'?'Balance on this date ₹':l?'Principal ₹':ipo?'Bid amount ₹':t==='Watch'?'Target ₹ (optional)':'Amount ₹','number',old.amount??(ipo?0:''),t==='Watch'?'':'required')}
  ${l?field('rate','Interest %','number',old.rate??0)+select('period','Rate period',['Monthly','Yearly'],old.period||'Yearly')+date('due','Due date',day(30)):''}
  ${ipo?date('open','Opens',day())+date('close','Closes',day(2))+select('status','Application status',['Tracking','Applied','Allotted','Not allotted','Withdrawn'],old.status):''}</div>
  ${ipo?'<div id="shares" class="pair">'+shares+'</div><small>For allotment, use the trading symbol and actual shares received.</small>':''}

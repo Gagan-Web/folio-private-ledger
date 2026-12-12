@@ -9,6 +9,7 @@ Folio is a personal finance ledger for Indian investors. Track stock trades, IPO
 | Section | What you can do |
 | --- | --- |
 | Overview | See invested cost, funds blocked for IPO applications, amounts to collect and amounts to repay. Review the allocation chart, upcoming dues, recent activity and watchlist. |
+| Savings | Record account balances by date, including zero. The overview sums the latest balance per account. History shows increases and decreases from the preceding record for that account. Click a row to correct it. |
 | Investments | Record buys and sells by symbol, quantity, price and date. View remaining shares, average cost and realised profit or loss. Record contributions and withdrawals for other investments. |
 | IPO tracker | Refresh NSE public issues, check issue dates and add an issue to your list. Record bid amount, application status and actual allotment. Manual entry is available when the exchange feed is unavailable. |
 | Loans & dues | Track money lent and borrowed by person. Set a due date, choose monthly or yearly simple interest, record partial repayments, and see principal and interest outstanding. Use a zero rate for an interest-free loan. |
@@ -70,6 +71,3 @@ The application uses browser JavaScript, HTML and CSS. Vercel serves the **publi
 | server.js / build.js | Local server and standalone HTML generation |
 
 For a separate deployment, connect a **private** Vercel Blob store to the project. The function reads **BLOB_READ_WRITE_TOKEN** server-side. For legacy ID-based vaults only, configure **FOLIO_ALLOWED_IDS** with comma-separated SHA-256 hex digests of provisioned Folio IDs. Generate each ID from 16 cryptographically random bytes encoded as lowercase hex. Give the original ID privately to its owner. Keep credentials, IDs and vault backups outside source control. Username registrations use separate account storage and do not require an allowlist entry.
-
-Folio.apk -:
-sha256:877bb58b2324cb416434f3fef8d76257b43f8e5655b7abeb11fbc3f09c3d4a12
